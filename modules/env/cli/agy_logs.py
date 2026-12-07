@@ -17,12 +17,13 @@ if MODULES_ENV_DIR not in sys.path:
     sys.path.insert(0, MODULES_ENV_DIR)
 
 try:
-    from bridge.client import resolve_gateway_url
+    from bridge.client import resolve_gateway_url, resolve_gateway_token
 except ImportError:
     try:
-        from modules.env.bridge.client import resolve_gateway_url
+        from modules.env.bridge.client import resolve_gateway_url, resolve_gateway_token
     except ImportError:
         resolve_gateway_url = None
+        resolve_gateway_token = None
 
 def get_gateway_base():
     if resolve_gateway_url:
@@ -49,6 +50,32 @@ def get_gateway_base():
     is_dev = os.environ.get("DEV_MODE") == "1" or os.environ.get("AGY_APPLICATION_ID") == "com.agy.dev"
     return "http://127.0.0.1:45161/gateway" if is_dev else "http://127.0.0.1:45160/gateway"
 
+
+def get_gateway_token():
+    if resolve_gateway_token:
+        return resolve_gateway_token()
+    env_token = os.environ.get("AGY_GATEWAY_TOKEN", "").strip()
+    if env_token:
+        return env_token
+    home = os.environ.get("HOME")
+    candidates = []
+    if home:
+        candidates.append(os.path.join(home, "logs", "gateway.token"))
+    candidates.extend([
+        "/data/user/0/com.agy.dev/files/logs/gateway.token",
+        "/data/user/0/com.agy/files/logs/gateway.token",
+    ])
+    for tfile in candidates:
+        if os.path.isfile(tfile):
+            try:
+                with open(tfile, "r", encoding="utf-8") as f:
+                    tok = f.read().strip()
+                    if tok:
+                        return tok
+            except Exception:
+                pass
+    return None
+
 GATEWAY_BASE = get_gateway_base()
 GATEWAY_LOGS_URL = f"{GATEWAY_BASE}/logs"
 GATEWAY_COMMANDS_URL = f"{GATEWAY_BASE}/commands"
@@ -66,7 +93,11 @@ CLR_GRAY = "\033[90m"
 
 def fetch_from_gateway(url):
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "agy-logs"})
+        headers = {"User-Agent": "agy-logs"}
+        token = get_gateway_token()
+        if token:
+            headers["X-AGY-Token"] = token
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=1.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except Exception:
